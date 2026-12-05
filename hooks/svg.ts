@@ -226,9 +226,9 @@ function warnIcon(c: Canvas, cx: number, cy: number) {
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
-export type RenderOptions = { width: number; now: number; bucketPx?: number; windowMs?: number; clockMs?: number }
+export type RenderOptions = { width: number; now: number; bucketPx?: number; windowMs?: number; clockMs?: number; source?: 'copilot' }
 
-type Ctx = { s: Snapshot; now: number; agents: AgentRow[]; bucket: number; windowMs: number }
+type Ctx = { s: Snapshot; now: number; agents: AgentRow[]; bucket: number; windowMs: number; source?: 'copilot' }
 
 type Section = (c: Canvas, x: number, y: number, w: number, ctx: Ctx) => number
 
@@ -255,6 +255,79 @@ const header: Section = (c, x, y, w, { s, now, agents }) => {
     { size: 11.5, fill: INK.muted },
   )
   return 120
+}
+
+const copilotHeader: Section = (c, x, y, w, { s }) => {
+  const mark = logo(x, y - 2, w >= 420 ? 30 : 24)
+  c.push(mark.svg)
+  c.pill(x + mark.w + 14, y + 2, 'COPILOT', { dot: CATEGORY_COLOR.read })
+  c.text(x - 2, y + 98, String(s.feed.length), { size: 56, weight: 600, font: 'display', spacing: -2.5 })
+  const bx = x + String(s.feed.length).length * 31 + 10
+  c.text(bx, y + 78, 'observed events', { size: 14, weight: 500 })
+  c.text(bx, y + 97, 'selected session · recent history', { size: 11.5, fill: INK.muted })
+  return 120
+}
+
+const copilotNetwork: Section = (c, x, y, w, { s }) => {
+  const events = s.feed.filter(event => event.category === 'spawn' || event.category === 'done').slice(-5).reverse()
+  const wide = w >= 650
+  const h = Math.max(210, 104 + Math.max(1, events.length) * 34)
+  const leftX = x + 20
+  const leftW = wide ? 172 : 100
+  const cardsX = leftX + leftW + (wide ? 60 : 24)
+  const cardsW = w - (cardsX - x) - 20
+  const mainY = y + 82
+  c.shell(x, y, w, h)
+  c.heading(x, y, w, 'Interaction', wide ? 'observed events · connections illustrative' : undefined)
+  c.push(`<rect x="${n(leftX)}" y="${n(mainY)}" width="${n(leftW)}" height="96" rx="16" fill="${INK.core0}" stroke="${CATEGORY_COLOR.read}" stroke-opacity="0.55"/>`)
+  c.push(`<circle cx="${n(leftX + 20)}" cy="${n(mainY + 25)}" r="5" fill="${CATEGORY_COLOR.read}"/>`)
+  c.text(leftX + 33, mainY + 29, 'Copilot', { size: 13, weight: 600 })
+  c.text(leftX + 12, mainY + 52, `${s.agents[MAIN]?.tools ?? 0} tools`, { size: 11, fill: INK.secondary })
+  c.text(leftX + 12, mainY + 72, 'observed', { size: 10, fill: INK.muted })
+  if (!events.length) {
+    c.push(`<rect x="${n(cardsX)}" y="${n(mainY + 22)}" width="${n(cardsW)}" height="34" rx="10" fill="${INK.core0}" stroke="${INK.faint}" stroke-dasharray="4 5"/>`)
+    c.text(cardsX + 10, mainY + 43, fit('no subagent events observed', cardsW - 20, 6), { size: 10.5, fill: INK.muted })
+  }
+  events.forEach((event, i) => {
+    const cy = y + 84 + i * 34
+    cable(c, curve(leftX + leftW, mainY + 48, cardsX, cy + 14), { idle: INK.baseline })
+    c.push(`<rect x="${n(cardsX)}" y="${n(cy)}" width="${n(cardsW)}" height="28" rx="10" fill="${INK.core0}" stroke="${CATEGORY_COLOR.agent}" stroke-opacity="0.3"/>`)
+    c.push(`<circle cx="${n(cardsX + 13)}" cy="${n(cy + 14)}" r="3" fill="${CATEGORY_COLOR.agent}"/>`)
+    c.text(cardsX + 23, cy + 18, fit(event.text, cardsW - 32, 6), { size: 10.5, fill: INK.secondary })
+  })
+  c.text(x + 21, y + h - 17, 'Subagent events are not individual live status', { size: 10, fill: INK.muted })
+  return h
+}
+
+const copilotUnavailable: Section = (c, x, y, w) => {
+  const h = 132
+  c.shell(x, y, w, h)
+  c.heading(x, y, w, 'Context window', 'unavailable')
+  c.text(x + 21, y + 80, '—', { size: 40, weight: 600, font: 'display', fill: INK.muted })
+  c.text(x + 65, y + 73, fit('Tokens, context and cost are not provided', w - 85, 6), { size: 11, fill: INK.secondary })
+  c.text(x + 65, y + 92, fit('by the configured hooks.', w - 85, 6), { size: 11, fill: INK.muted })
+  return h
+}
+
+const copilotStats: Section = (c, x, y, w, { s }) => {
+  const values = [
+    ['Events', String(s.feed.length), 'observed'],
+    ['Tools', String(s.agents[MAIN]?.tools ?? 0), `${s.agents[MAIN]?.errors ?? 0} failures`],
+    ['Subagents', String(s.feed.filter(event => event.category === 'spawn').length), 'start events'],
+    ['Wiki', '—', 'not collected'],
+  ]
+  const cols = w >= 560 ? 4 : 2
+  const gap = 10
+  const tw = (w - gap * (cols - 1)) / cols
+  values.forEach(([label = '', value = '', detail = ''], i) => {
+    const tx = x + (i % cols) * (tw + gap)
+    const ty = y + Math.floor(i / cols) * 102
+    c.shell(tx, ty, tw, 92)
+    c.text(tx + 19, ty + 29, label, { size: 11, fill: INK.muted })
+    c.text(tx + 18, ty + 60, value, { size: 26, weight: 600, font: 'display' })
+    c.text(tx + 19, ty + 78, fit(detail, tw - 38, 5.8), { size: 10.5, fill: INK.muted })
+  })
+  return Math.ceil(values.length / cols) * 102 - 10
 }
 
 type Energy = { flow: Flow; isBurst: boolean; down: string; up: string }
@@ -809,7 +882,7 @@ const stats: Section = (c, x, y, w, { s }) => {
 
 type Lane = { name: string; color: string; kind: 'agent' | 'advisor' | 'wiki'; row?: AgentRow }
 
-const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => {
+const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs, source }) => {
   const main = s.agents[MAIN]
   const firstMark = Math.min(
     s.startedAt,
@@ -822,8 +895,10 @@ const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => 
   const inWindow = (at: number) => at >= t0
   const lanes: Lane[] = [
     { name: 'main', color: agentColor(main), kind: 'agent', row: main },
-    { name: 'advisor', color: FAMILY_COLOR[family(s.advisorModel ?? 'fable')], kind: 'advisor' },
-    { name: 'wiki', color: INK.primary, kind: 'wiki' },
+    ...(source === 'copilot' ? [] : [
+      { name: 'advisor', color: FAMILY_COLOR[family(s.advisorModel ?? 'fable')], kind: 'advisor' as const },
+      { name: 'wiki', color: INK.primary, kind: 'wiki' as const },
+    ]),
     ...agents
       .filter(row => inWindow(row.endedAt ?? now))
       .slice(0, 8)
@@ -932,11 +1007,13 @@ const timeline: Section = (c, x, y, w, { s, now, agents, bucket, windowMs }) => 
     kx += label.length * 5.4 + 28
   }
   legend(gx => `<rect x="${n(gx + 2)}" y="${n(ky - 9)}" width="3" height="10" rx="1.5" fill="${INK.secondary}"/>`, 'tool')
-  legend(gx => `<path d="M ${n(gx)} ${n(ky - 8)} l 8 0 l -4 6 z" fill="${INK.secondary}"/>`, 'task')
-  legend(gx => `<path d="M ${n(gx)} ${n(ky)} l 8 0 l -4 -6 z" fill="${INK.secondary}"/>`, 'reply')
-  legend(gx => `<rect x="${n(gx + 1)}" y="${n(ky - 7.5)}" width="7" height="7" rx="1.5" transform="rotate(45 ${n(gx + 4.5)} ${n(ky - 4)})" fill="${INK.secondary}"/>`, 'advisor')
-  legend(gx => `<circle cx="${n(gx + 4)}" cy="${n(ky - 4)}" r="3.5" fill="none" stroke="${INK.secondary}" stroke-width="1.4"/>`, 'read')
-  legend(gx => `<rect x="${n(gx)}" y="${n(ky - 8)}" width="8" height="8" rx="2" fill="${INK.secondary}"/>`, 'edited')
+  if (source !== 'copilot') {
+    legend(gx => `<path d="M ${n(gx)} ${n(ky - 8)} l 8 0 l -4 6 z" fill="${INK.secondary}"/>`, 'task')
+    legend(gx => `<path d="M ${n(gx)} ${n(ky)} l 8 0 l -4 -6 z" fill="${INK.secondary}"/>`, 'reply')
+    legend(gx => `<rect x="${n(gx + 1)}" y="${n(ky - 7.5)}" width="7" height="7" rx="1.5" transform="rotate(45 ${n(gx + 4.5)} ${n(ky - 4)})" fill="${INK.secondary}"/>`, 'advisor')
+    legend(gx => `<circle cx="${n(gx + 4)}" cy="${n(ky - 4)}" r="3.5" fill="none" stroke="${INK.secondary}" stroke-width="1.4"/>`, 'read')
+    legend(gx => `<rect x="${n(gx)}" y="${n(ky - 8)}" width="8" height="8" rx="2" fill="${INK.secondary}"/>`, 'edited')
+  }
   return h
 }
 
@@ -1038,23 +1115,23 @@ function build(s: Snapshot, opts: RenderOptions): string {
   const W = Math.max(340, Math.min(1600, Math.round(opts.width)))
   const P = W >= 560 ? 24 : 16
   const inner = W - P * 2
-  const ctx: Ctx = { s, now: opts.now, agents: orderedAgents(s), bucket: opts.bucketPx ?? 5, windowMs: opts.windowMs ?? 0 }
+  const ctx: Ctx = { s, now: opts.now, agents: orderedAgents(s), bucket: opts.bucketPx ?? 5, windowMs: opts.windowMs ?? 0, source: opts.source }
   const c = new Canvas()
   const gap = 14
   let y = P
-  y += header(c, P, y, inner, ctx) + 6
+  y += (opts.source === 'copilot' ? copilotHeader : header)(c, P, y, inner, ctx) + 6
 
-  y += network(c, P, y, inner, ctx) + gap
+  y += (opts.source === 'copilot' ? copilotNetwork : network)(c, P, y, inner, ctx) + gap
   if (W >= 900) {
     const lw = Math.round(inner * 0.57)
     const rw = inner - lw - gap
     let ly = y
     let ry = y
     for (const section of [timeline, feed]) ly += section(c, P, ly, lw, ctx) + gap
-    for (const section of [contextSection, stats, wiki]) ry += section(c, P + lw + gap, ry, rw, ctx) + gap
+    for (const section of opts.source === 'copilot' ? [copilotUnavailable, copilotStats] : [contextSection, stats, wiki]) ry += section(c, P + lw + gap, ry, rw, ctx) + gap
     y = Math.max(ly, ry)
   } else {
-    for (const section of [contextSection, stats, timeline, wiki, feed]) y += section(c, P, y, inner, ctx) + gap
+    for (const section of opts.source === 'copilot' ? [copilotUnavailable, copilotStats, timeline, feed] : [contextSection, stats, timeline, wiki, feed]) y += section(c, P, y, inner, ctx) + gap
   }
   const H = Math.ceil(y - gap + P)
 

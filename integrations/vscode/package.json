@@ -1,0 +1,38 @@
+{
+  "name": "agents-monitor-copilot",
+  "displayName": "Agents Monitor for Copilot",
+  "description": "Observe GitHub Copilot hook events using the original Agents Monitor visual style.",
+  "version": "0.1.0",
+  "publisher": "agents-monitor-local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": ["Other"],
+  "main": "./dist/integrations/vscode/extension.js",
+  "activationEvents": [
+    "onCommand:agentsMonitor.open",
+    "onCommand:agentsMonitor.configure"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "agentsMonitor.open",
+        "title": "Agents Monitor: Open Copilot Monitor"
+      },
+      {
+        "command": "agentsMonitor.configure",
+        "title": "Agents Monitor: Configure Copilot Hooks for Workspace"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.100.0",
+    "typescript": "^5.9.0"
+  }
+}
